@@ -236,11 +236,17 @@ For detailed Open WebUI instructions, see [WEBUI_SETUP.md](WEBUI_SETUP.md).
 
 **Authentication.** Set `MCP_AUTH_TOKEN` in `.env`. Every route except `/health` (`/mcp`,
 `/sync/all`, `/sync/status`, `/webhook/sync`, `/test-connection`) then requires
-`Authorization: Bearer <token>`. The token must match in three places:
+`Authorization: Bearer <token>`. The token must match in two places:
 
 1. `.env` → `MCP_AUTH_TOKEN`
 2. Open WebUI → MCP connection → Auth **Bearer**, key = the token
-3. Paperless → Workflow → **Webhook** action → header `Authorization: Bearer <token>`
+
+**Only if you use a Paperless webhook**, add it there too: Paperless → Workflow → **Webhook**
+action → header `Authorization: Bearer <token>`. The webhook is optional. Without it, the
+periodic sync (`SYNC_INTERVAL_MINUTES`, default 15) picks up new and changed documents; the
+webhook only makes them searchable within seconds. It also needs the Paperless server to be able
+to reach this server, which isn't the case when Paperless runs elsewhere and this server runs
+on your laptop.
 
 If Open WebUI only says *"Failed to connect"*, a missing or wrong token is the first thing to
 check. Without a token, the server logs a warning and anyone who can reach it can read the
