@@ -70,7 +70,8 @@ async def test_mcp_streamable_http_end_to_end():
             tools = {t["name"]: t for t in _parse(r)["result"]["tools"]}
             for name in ("get_current_date", "search_paperless_metadata",
                          "semantic_search_with_filters", "get_document_details",
-                         "get_paperless_master_data", "refresh_paperless_metadata"):
+                         "get_paperless_master_data", "refresh_paperless_metadata",
+                         "aggregate_documents"):
                 assert name in tools, name
                 ann = tools[name].get("annotations") or {}
                 assert ann.get("readOnlyHint") is True, name

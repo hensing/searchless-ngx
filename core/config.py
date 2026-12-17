@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # Optional JSONL log of tool calls (query, filters, returned doc IDs, latency).
     # Off when unset. Contains your queries — keep it local.
     tool_log_path: str | None = None
+    # Currency for monetary custom-field values stored without a code (e.g. "12.50"),
+    # as Paperless shows them in its default currency. Used by aggregate_documents.
+    default_currency: str = "EUR"
 
     @property
     def allowed_hosts(self) -> list[str]:

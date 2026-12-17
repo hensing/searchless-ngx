@@ -1,3 +1,24 @@
+# Release Notes - v0.7.0 🧮
+
+Exact totals for "how much did I spend…" questions.
+
+## What's new
+- **`aggregate_documents` tool.** Sums, counts, averages, minimums or maximums of a numeric custom field (monetary, float or integer, e.g. `Betrag`) over **every** document that matches the same filters as `search_paperless_metadata` (tags, correspondent, document type, dates and time ranges, keywords, `custom_fields`). Optional grouping by year, quarter, month, correspondent, document type or tag.
+  - The arithmetic happens on the server with exact decimals, not in the LLM, and is no longer limited to one page of results (cap: 2,000 documents per call).
+  - Different currencies are reported separately, never added together.
+  - Every result says which level it used ("document totals from custom field …"), links the documents that went in, and lists matching documents without a value, so a partial total is visible.
+  - Monetary values stored without a currency code (e.g. `747.83`) count as `DEFAULT_CURRENCY` (new setting, default `EUR`), matching how Paperless displays them; the result says how many values that affected.
+  - Example: *"What did I spend on electricity in 2025?"* → `tags=<Strom>`, `custom_fields='["Bezugsjahr", "exact", 2025]'`, `field="Betrag"`.
+- `get_paperless_master_data` now prints the IDs of the matched correspondents, tags and document types, so the agent can pass them to `search_paperless_metadata` and `aggregate_documents` instead of guessing.
+- The server instructions and the recommended Open WebUI system prompt now tell the agent to use this tool instead of adding numbers up itself. **Update your system prompt** from `WEBUI_SETUP.md` (new rule 5).
+- Line items inside bills (e.g. only the diesel on fuel receipts) are not covered yet; the agent says so and reads the documents instead.
+
+## Housekeeping
+- CI runs the tests on every pull request and on `main`; images are still only published for release tags.
+- The docs no longer imply the Paperless webhook is required: without one, the periodic sync picks up changes.
+
+---
+
 # Release Notes - v0.6.0 🔒
 
 Security fixes, custom-field filters (issue #1), the MCP SDK v2 migration and a rebuilt vector index.
