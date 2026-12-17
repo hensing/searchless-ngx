@@ -1,0 +1,11 @@
+.venv
+.env
+.env.*
+!.env.example
+.git
+.pytest_cache
+.ruff_cache
+**/__pycache__
+chroma_data
+docs
+*.png

@@ -1,12 +1,19 @@
+from typing import Any
+
 import httpx
-from typing import Dict, Any, List, Optional
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 from loguru import logger
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
 from core.config import settings
+
 
 class PaperlessClientError(Exception):
     """Base exception for Paperless API errors."""
-    pass
 
 class PaperlessAPIClient:
     def __init__(self):
@@ -34,7 +41,7 @@ class PaperlessAPIClient:
             f"Retrying Paperless API call: attempt {retry_state.attempt_number} after error: {retry_state.outcome.exception()}"
         )
     )
-    async def _get(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    async def _get(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """Perform a robust GET request to the Paperless API."""
         url = f"/api/{endpoint.lstrip('/')}"
         logger.debug(f"GET {url} with params {params}")
@@ -45,35 +52,35 @@ class PaperlessAPIClient:
 
     # --- Read-Only Endpoints ---
 
-    async def get_documents(self, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    async def get_documents(self, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """
         Fetch documents. Use params for filtering (e.g., tags, query).
         """
         return await self._get("documents/", params=params)
 
-    async def get_document(self, document_id: int) -> Dict[str, Any]:
+    async def get_document(self, document_id: int) -> dict[str, Any]:
         """Fetch a specific document by its ID."""
         return await self._get(f"documents/{document_id}/")
 
-    async def get_document_notes(self, document_id: int) -> List[Dict[str, Any]]:
+    async def get_document_notes(self, document_id: int) -> list[dict[str, Any]]:
         """Fetch notes for a specific document."""
         response = await self._get(f"documents/{document_id}/notes/")
         # Paperless returns a list of notes directly for this endpoint
         return response if isinstance(response, list) else response.get("results", [])
 
-    async def get_tags(self) -> Dict[str, Any]:
+    async def get_tags(self) -> dict[str, Any]:
         """Fetch all tags."""
         return await self._get("tags/")
 
-    async def get_correspondents(self) -> Dict[str, Any]:
+    async def get_correspondents(self) -> dict[str, Any]:
         """Fetch all correspondents."""
         return await self._get("correspondents/")
 
-    async def get_document_types(self) -> Dict[str, Any]:
+    async def get_document_types(self) -> dict[str, Any]:
         """Fetch all document types."""
         return await self._get("document_types/")
 
-    async def get_custom_fields(self) -> Dict[str, Any]:
+    async def get_custom_fields(self) -> dict[str, Any]:
         """Fetch all custom fields."""
         return await self._get("custom_fields/")
 

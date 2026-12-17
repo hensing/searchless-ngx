@@ -1,6 +1,7 @@
-import pytest
 from unittest.mock import MagicMock
-from semantic.vector_store import GeminiEmbeddingFunction
+
+from core.providers import GeminiEmbeddingFunction
+
 
 def test_gemini_embedding_function_batching():
     """
@@ -19,7 +20,7 @@ def test_gemini_embedding_function_batching():
     embedding_fn.client = mock_client
 
     # Prepare mock responses for the batches
-    def mock_embed_content(model, contents):
+    def mock_embed_content(model, contents, **kwargs):
         mock_result = MagicMock()
         # Return a number of embeddings equal to the length of the input batch
         mock_result.embeddings = [MagicMock(values=[0.1, 0.2, 0.3] * 256) for _ in contents]

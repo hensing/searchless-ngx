@@ -27,3 +27,4 @@ env.bak/
 venv.bak/
 .chroma/
 .DS_Store
+tests/eval/golden_set.local.json

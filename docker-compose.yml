@@ -1,18 +1,4 @@
 services:
-  chromadb:
-    image: chromadb/chroma:1.5.2
-    container_name: paperless-chromadb
-    volumes:
-      - chroma_data:/chroma/chroma
-    environment:
-      ANONYMIZED_TELEMETRY: "False"
-    healthcheck:
-      test: ["CMD", "perl", "-MIO::Socket", "-e", "$$s=IO::Socket::INET->new('localhost:8000'); exit($$s ? 0 : 1)"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
   mcp-server:
     image: ghcr.io/hensing/searchless-ngx:latest
     build:
@@ -22,12 +8,13 @@ services:
     env_file:
       - path: .env
         required: false
-    environment:
-      - CHROMA_HOST=chromadb
-      - CHROMA_PORT=8000
-    depends_on:
-      chromadb:
-        condition: service_healthy
+    ports:
+      # Loopback only: for curl / scripts/test_mcp_raw.py on this machine.
+      # Open WebUI reaches the server over the compose network (mcp-server:8001).
+      - "127.0.0.1:8001:8001"
+    volumes:
+      # Embedded ChromaDB vector index (and optional tool-call log)
+      - searchless_data:/data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
@@ -36,7 +23,7 @@ services:
       retries: 5
 
   open-webui:
-    image: ghcr.io/open-webui/open-webui:main
+    image: ghcr.io/open-webui/open-webui:0.14.1  # pinned release; updated via Dependabot PRs
     container_name: paperless-webui
     ports:
       - "8080:8080"
@@ -63,5 +50,5 @@ services:
       retries: 5
 
 volumes:
-  chroma_data:
+  searchless_data:
   open-webui:

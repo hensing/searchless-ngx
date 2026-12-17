@@ -3,8 +3,9 @@ Tests for pure helper methods in SyncJob.
 These are free of external dependencies — no mocking of APIs or vector stores needed.
 """
 import pytest
-from semantic.sync_job import SyncJob
+
 from api.paperless_client import PaperlessAPIClient
+from semantic.sync_job import SyncJob
 
 
 @pytest.fixture
