@@ -1,0 +1,12 @@
+{
+  "_comment": "Template for the real-archive golden set (deferred). Copy to golden_set.local.json (git-ignored), fill with 30-50 real questions from your own archive. 'level' is document | line_item | mixed | ambiguous (see roadmap §4.2/§5.3).",
+  "cases": [
+    {
+      "question": "What did I spend on electricity in 2025?",
+      "expected_doc_ids": [0],
+      "expected_number": null,
+      "level": "document",
+      "notes": ""
+    }
+  ]
+}

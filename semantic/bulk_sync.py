@@ -1,7 +1,9 @@
 import asyncio
 import sys
-from typing import List, Dict, Any, Optional
+from typing import Any
+
 from loguru import logger
+
 from api.paperless_client import PaperlessAPIClient
 from semantic.sync_job import SyncJob
 from semantic.vector_store import vector_store
@@ -9,11 +11,11 @@ from semantic.vector_store import vector_store
 
 async def _fetch_pages(
     client: PaperlessAPIClient,
-    params: Dict[str, Any],
-    limit: Optional[int] = None,
-) -> List[Dict[str, Any]]:
+    params: dict[str, Any],
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
     """Paginate through Paperless API and return all matching document dicts."""
-    docs: List[Dict] = []
+    docs: list[dict] = []
     page = 1
     PAGE_SIZE = 100
     while True:
@@ -34,7 +36,7 @@ async def _fetch_all_paperless_ids(client: PaperlessAPIClient) -> set:
     Only extracts IDs — no Gemini calls, no heavy processing.
     """
     ids: set = set()
-    total: Optional[int] = None
+    total: int | None = None
     page = 1
     PAGE_SIZE = 250
     while True:
@@ -81,9 +83,9 @@ async def bulk_sync_documents(force: bool = False):
         # ── Step 1: Single ChromaDB scan (no Gemini) ──────────────────────────
         chroma = vector_store.scan_chroma_state()
         chroma_ids: set = chroma["chroma_ids"]
-        latest_added_str: Optional[str] = chroma["latest_added_str"]
+        latest_added_str: str | None = chroma["latest_added_str"]
         incomplete_ids: set = chroma["incomplete_ids"]
-        doc_modified: Dict[int, str] = chroma["doc_modified"]
+        doc_modified: dict[int, str] = chroma["doc_modified"]
 
         # ── Step 2: Determine what to sync ────────────────────────────────────
         if force or not latest_added_str:
@@ -200,5 +202,6 @@ async def bulk_sync_documents(force: bool = False):
 
 
 if __name__ == "__main__":
-    import core.logger
+    import core.logger  # noqa: F401  (side effect: applies LOG_LEVEL)
+
     asyncio.run(bulk_sync_documents())

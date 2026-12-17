@@ -1,6 +1,9 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
+
+import os
+
 from pydantic import model_validator
-from typing import Optional
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     paperless_url: str
@@ -13,33 +16,57 @@ class Settings(BaseSettings):
     #   CHAT_PROVIDER      → fuzzy-match chat call
     # Each falls back to LLM_PROVIDER when left unset.
     llm_provider: str = "mistral"
-    embedding_provider: Optional[str] = None
-    chat_provider: Optional[str] = None
-    mistral_api_key: Optional[str] = None
-    gemini_api_key: Optional[str] = None
-    openai_api_key: Optional[str] = None
+    embedding_provider: str | None = None
+    chat_provider: str | None = None
+    mistral_api_key: str | None = None
+    gemini_api_key: str | None = None
+    openai_api_key: str | None = None
     # Base URL override for the "openai" provider (e.g. another OpenAI-compatible host).
-    openai_base_url: Optional[str] = None
+    openai_base_url: str | None = None
     # Ollama's OpenAI-compatible endpoint. In Docker use http://host.docker.internal:11434/v1
     ollama_base_url: str = "http://localhost:11434/v1"
-    ollama_api_key: Optional[str] = None
+    ollama_api_key: str | None = None
     # Optional model overrides. When None, the provider default is used
     # (see core/providers.py: PROVIDER_DEFAULTS).
-    embedding_model: Optional[str] = None
-    chat_model: Optional[str] = None
+    embedding_model: str | None = None
+    chat_model: str | None = None
+    # Output dimension for embedders that support truncation (Gemini). Default:
+    # provider default (gemini-embedding-2 → 1536). Changing it needs a rebuild.
+    embedding_dimensions: int | None = None
 
     # Optional parameters with defaults
     mcp_host: str = "0.0.0.0"
     mcp_port: int = 8001
-    chroma_host: str = "chromadb"
-    chroma_port: int = 8000
+    # Embedded ChromaDB storage directory (a Docker volume in compose).
+    chroma_path: str = "/data/chroma"
     log_level: str = "INFO"
-    bulk_sync_limit: Optional[int] = None
-    paperless_public_url: Optional[str] = None
+    bulk_sync_limit: int | None = None
+    paperless_public_url: str | None = None
     # Maximum chunks per document (100 chunks ≈ 25 DIN-A4 pages)
     max_chunks_per_doc: int = 100
     # Periodic background sync interval in minutes (0 = disabled)
     sync_interval_minutes: int = 15
+
+    # Bearer token required on every HTTP route except /health. Unset = no auth
+    # (a warning is logged). Must match the Open WebUI connection and the
+    # Paperless webhook header. Generate one with: openssl rand -hex 32
+    mcp_auth_token: str | None = None
+    # Extra Host header values accepted by the MCP transport (comma separated,
+    # include the port, e.g. "searchless.example.com,10.0.0.5:8001").
+    mcp_allowed_hosts: str = ""
+    # Optional JSONL log of tool calls (query, filters, returned doc IDs, latency).
+    # Off when unset. Contains your queries — keep it local.
+    tool_log_path: str | None = None
+
+    @property
+    def allowed_hosts(self) -> list[str]:
+        base = [
+            "mcp-server", "mcp-server:8001",
+            "localhost", "localhost:8001",
+            "127.0.0.1", "127.0.0.1:8001",
+        ]
+        extra = [h.strip() for h in self.mcp_allowed_hosts.split(",") if h.strip()]
+        return list(dict.fromkeys(base + extra))
 
     @property
     def public_url(self) -> str:
@@ -83,7 +110,8 @@ class Settings(BaseSettings):
 
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # SEARCHLESS_ENV_FILE lets tests point away from the developer's real .env.
+        env_file=os.environ.get("SEARCHLESS_ENV_FILE", ".env"),
         env_file_encoding="utf-8",
         extra="ignore"
     )

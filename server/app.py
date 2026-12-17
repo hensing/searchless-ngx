@@ -1,17 +1,24 @@
 import asyncio
-from datetime import datetime, timedelta
-from importlib.metadata import version, PackageNotFoundError
-from fastapi import FastAPI, BackgroundTasks, Query, Request, Response, status
-from loguru import logger
-from core.config import settings
-from api.paperless_client import PaperlessAPIClient
-from semantic.sync_job import SyncJob  # used by process_sync (webhook handler)
-from semantic.bulk_sync import bulk_sync_documents
-from server.mcp_tools import mcp
-import core.logger  # Ensure logger is set up
-
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+from importlib.metadata import PackageNotFoundError, version
+
+from fastapi import BackgroundTasks, FastAPI, Query, Request, Response, status
+from loguru import logger
+
+import core.logger  # noqa: F401  (side effect: applies LOG_LEVEL to loguru/httpx)
+from api.paperless_client import PaperlessAPIClient
+from core.config import settings
+from semantic.bulk_sync import bulk_sync_documents
 from semantic.metadata_cache import metadata_cache
+from semantic.sync_job import SyncJob  # used by process_sync (webhook handler)
+from server.auth import (
+    BearerAuthMiddleware,
+    HostHintMiddleware,
+    log_allowed_hosts,
+    log_auth_status,
+)
+from server.mcp_tools import TRANSPORT_SECURITY, mcp
 
 try:
     __version__ = version("paperless-mcp-server")
@@ -31,8 +38,12 @@ async def _periodic_sync_loop(interval_minutes: int):
         )
 
 
-# Extract the MCP ASGI app into a variable so we can access its lifespan
-mcp_asgi_app = mcp.streamable_http_app()
+# Build the MCP Streamable HTTP app at import time (this also creates the session
+# manager); its task group is started in the FastAPI lifespan below.
+mcp_asgi_app = mcp.streamable_http_app(
+    stateless_http=True,
+    transport_security=TRANSPORT_SECURITY,
+)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -43,13 +54,16 @@ async def lifespan(app: FastAPI):
     finally:
         await client.close()
 
-    # Forward the lifespan to the mounted MCP app
-    async with mcp_asgi_app.router.lifespan_context(app):
+    # Run the MCP session manager for the app's lifetime (mounted sub-apps don't
+    # get their own lifespan; without this: "Task group is not initialized").
+    async with mcp.session_manager.run():
         logger.info("━" * 60)
         logger.info(f"  Searchless-ngx  ·  Search less, find more.  (v{__version__})")
         logger.info("  Agentic RAG + MCP server for Paperless-ngx")
         logger.info("  github.com/hensing/paperless-mcp-agent")
         logger.info("━" * 60)
+        log_auth_status(settings.mcp_auth_token)
+        log_allowed_hosts(settings.allowed_hosts)
         asyncio.create_task(bulk_sync_documents(force=False))
         logger.info("Startup sync scheduled — watching for new and changed documents.")
         if settings.sync_interval_minutes > 0:
@@ -61,8 +75,8 @@ async def lifespan(app: FastAPI):
             )
         yield
 
-# Initialize FastAPI App
-app = FastAPI(
+# Initialize FastAPI App (wrapped by the auth middleware at the bottom)
+api_app = FastAPI(
     title="paperless-mcp-server",
     description="Searchless-ngx: Agentic RAG and MCP server for Paperless-ngx",
     version=__version__,
@@ -99,7 +113,7 @@ async def process_sync(payload: dict):
         await client.close()
 
 
-@app.post("/sync/all", status_code=status.HTTP_202_ACCEPTED)
+@api_app.post("/sync/all", status_code=status.HTTP_202_ACCEPTED)
 async def sync_all(
     background_tasks: BackgroundTasks,
     force: bool = Query(default=False, description="Re-sync even unmodified documents"),
@@ -114,7 +128,7 @@ async def sync_all(
     return {"message": f"Full sync started{limit_note}. Watch server logs for progress."}
 
 
-@app.get("/sync/status")
+@api_app.get("/sync/status")
 async def sync_status():
     """Returns the number of documents in Paperless vs. chunks in ChromaDB."""
     from semantic.vector_store import vector_store
@@ -128,14 +142,19 @@ async def sync_status():
     finally:
         await client.close()
 
+    meta = (vector_store.collection.metadata or {}) if vector_store.collection else {}
     return {
         "paperless_documents": paperless_docs,
         "chroma_chunks": chroma_chunks,
         "bulk_sync_limit": settings.bulk_sync_limit,
+        "index": {k: meta.get(k) for k in (
+            "embedding_provider", "embedding_model", "embedding_dim",
+            "prefix_scheme", "distance", "index_schema",
+        )},
     }
 
 
-@app.post("/webhook/sync", status_code=status.HTTP_202_ACCEPTED)
+@api_app.post("/webhook/sync", status_code=status.HTTP_202_ACCEPTED)
 async def webhook_sync(request: Request, background_tasks: BackgroundTasks):
     """
     Receives Webhook events from Paperless-ngx.
@@ -144,7 +163,7 @@ async def webhook_sync(request: Request, background_tasks: BackgroundTasks):
     try:
         # Depending on how Paperless sends the webhook (JSON or Form)
         payload = await request.json()
-    except Exception:
+    except ValueError:  # includes json.JSONDecodeError
         # Fallback if empty or not JSON
         payload = {}
 
@@ -153,12 +172,12 @@ async def webhook_sync(request: Request, background_tasks: BackgroundTasks):
 
     return {"message": "Sync job accepted"}
 
-@app.get("/health")
+@api_app.get("/health")
 async def health_check():
     """Simple health check endpoint."""
     return {"status": "ok", "service": "paperless-mcp-server"}
 
-@app.get("/test-connection")
+@api_app.get("/test-connection")
 async def test_connection():
     """
     Actively test the connection to Paperless-ngx API and ChromaDB.
@@ -189,4 +208,8 @@ async def test_connection():
 
 # Mount the FastMCP streamable HTTP app at the root.
 # Explicit routes defined above take precedence.
-app.mount("/", mcp_asgi_app)
+api_app.mount("/", mcp_asgi_app)
+
+# Bearer auth wraps everything — FastAPI routes and the mounted MCP app.
+# This is the ASGI entry point (uvicorn server.app:app).
+app = HostHintMiddleware(BearerAuthMiddleware(api_app, settings.mcp_auth_token))

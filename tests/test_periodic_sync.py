@@ -1,8 +1,7 @@
 """Tests for the periodic background sync loop in server/app.py."""
 
 import asyncio
-from datetime import datetime
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -34,7 +33,6 @@ async def test_periodic_sync_loop_calls_bulk_sync():
 @pytest.mark.asyncio
 async def test_periodic_sync_loop_logs_next_run(caplog):
     """_periodic_sync_loop should log 'Next run at HH:MM' after each sync."""
-    import logging
     from server.app import _periodic_sync_loop
 
     async def fake_bulk_sync(force: bool):

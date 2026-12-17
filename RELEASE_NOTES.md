@@ -1,3 +1,40 @@
+# Release Notes - v0.6.0 🔒
+
+Security fixes, custom-field filters (issue #1), the MCP SDK v2 migration and a rebuilt vector index.
+
+## ⚠️ Upgrade steps
+
+1. **Set an auth token.** Add `MCP_AUTH_TOKEN` to `.env` (`openssl rand -hex 32`). Use the same value in the Open WebUI MCP connection (Auth: **Bearer**) and as an `Authorization: Bearer <token>` header in the Paperless webhook action. Without a token the server still runs but logs a warning; `changeme` works but logs a loud warning.
+2. **The vector index is rebuilt automatically.** ChromaDB now runs embedded in the server (volume `searchless_data`, path `/data/chroma`), so the separate `chromadb` container is gone. On first start the server re-embeds all documents (this costs one full embedding run with cloud providers). Afterwards remove the old volume: `docker volume rm <project>_chroma_data`.
+3. **New default models.** Google embeddings move to `gemini-embedding-2` (1536 dimensions); Mistral embeddings are pinned to `mistral-embed-2312`. Chat helpers are pinned to dated IDs (`mistral-small-2603` with reasoning off, `gemini-3.5-flash-lite`, `ministral-3:8b`). The OpenAI helper moves from `gpt-4o-mini` (shuts down 14 Jan 2027) to `gpt-6-luna` with reasoning off. To keep an old model, set `EMBEDDING_MODEL` / `CHAT_MODEL`.
+4. **Other host names now get HTTP 421.** The MCP endpoint now checks the `Host` header (DNS-rebinding protection) and accepts only `mcp-server`, `localhost` and `127.0.0.1`, with or without `:8001`. If you reach `/mcp` through any other name, for example a reverse proxy, an OrbStack `*.orb.local` domain or a LAN host name, add it to `MCP_ALLOWED_HOSTS` exactly as sent, including the port if there is one. Before v0.6.0 these names worked without configuration. The server log names each refused host.
+5. **Port 8001 is published on loopback.** `docker-compose.yml` now maps `127.0.0.1:8001`, so `curl localhost:8001/...` and `scripts/test_mcp_raw.py` work from the host.
+
+## What's new
+
+### 🔒 Security
+- Bearer-token authentication for every route except `/health` (plain ASGI middleware, constant-time comparison).
+- Untrusted document text is neutralised: Markdown images, links and HTML are stripped; text sits in code fences longer than any backtick run it contains; results and server instructions mark it as data, not instructions. See the README's Security section for safe chat setups.
+
+### 🔎 Retrieval
+- **Custom fields as filters (issue #1).** `get_paperless_master_data()` without a filter lists the custom fields (type, operators, select options, usage). `search_paperless_metadata` and `semantic_search_with_filters` accept `custom_fields`, a JSON paperless `custom_field_query` such as `["Bezugsjahr", "exact", 2025]`. It is validated, then filtered by Paperless itself.
+- **paperless-ngx 3 keyword search.** Plain keywords also match notes and custom-field values (`notes.note:` / `custom_fields.value:`). `OR` and field syntax work. API version 10.
+- **New index.** Cosine distance (the relevance score is now a real similarity), structure-aware chunks of about 400 tokens that keep line breaks, short documents as a single chunk, notes as their own chunk, a context header (title, correspondent, type, date, tags, fields) embedded with every chunk, separate query/document embeddings per model, a `truncated` flag for very long documents, and a content hash so documents whose text hasn't changed are not re-embedded.
+- Semantic search returns one result per document.
+- Time ranges in German and English: `Q1 2024`, `März 2025`, `letzte 6 Monate`, `seit Januar`, …
+
+### 🧰 Tools
+- MCP Python SDK v2 (`MCPServer`). All tools are annotated read-only.
+- `get_document_details`: `find=<term>` returns only the matching passages; `offset`/`max_chars` page through long documents.
+- `response_format=concise|detailed` on the search tools; result counts warn when more documents match than were returned.
+
+### 🛠️ Build and operations
+- `uv.lock` committed; the image installs exactly the locked versions. Dependency upper bounds. Back to `python:3.14-slim` (no cp315 wheels for onnxruntime yet). `.dockerignore` keeps `.env` out of the image.
+- Dependabot for uv, Docker, Docker Compose and GitHub Actions, grouped, with a 5-day cooldown. Open WebUI pinned to a release.
+- Optional `TOOL_LOG_PATH` JSONL log of tool calls; a synthetic retrieval regression test in CI; an end-to-end MCP test over Streamable HTTP.
+
+---
+
 # Release Notes - v0.5.0 🔀
 
 This release makes **Mistral the default LLM/embedding provider** and adds support for **Google Gemini**, **OpenAI**, and **self-hosted models via Ollama** — selectable per axis (embeddings vs. chat) through the `LLM_PROVIDER` / `EMBEDDING_PROVIDER` / `CHAT_PROVIDER` switches.

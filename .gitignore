@@ -27,3 +27,7 @@ env.bak/
 venv.bak/
 .chroma/
 .DS_Store
+tests/eval/golden_set.local.json
+
+# Internal review/roadmap notes (kept local, not published)
+docs/

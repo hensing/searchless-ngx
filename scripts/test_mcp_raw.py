@@ -1,6 +1,7 @@
-import urllib.request
 import json
+import os
 import sys
+import urllib.request
 
 # Target URL for the Streamable HTTP endpoint
 # User specified path is /mcp
@@ -16,14 +17,23 @@ payload = {
 
 data = json.dumps(payload).encode("utf-8")
 
+headers = {
+    "Content-Type": "application/json",
+    "Accept": "application/json, text/event-stream",
+    # The transport validates Host including the port.
+    "Host": "localhost:8001",
+}
+# Bearer token from the environment (same value as MCP_AUTH_TOKEN in .env).
+token = os.environ.get("MCP_AUTH_TOKEN")
+if token:
+    headers["Authorization"] = f"Bearer {token}"
+else:
+    print("Note: MCP_AUTH_TOKEN not set — sending no Authorization header.")
+
 req = urllib.request.Request(
     URL,
     data=data,
-    headers={
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "Host": "localhost"
-    },
+    headers=headers,
     method="POST"
 )
 

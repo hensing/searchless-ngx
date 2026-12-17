@@ -1,8 +1,9 @@
-import pytest
 from unittest.mock import MagicMock
-import core.providers as providers
-from core.config import Settings
 
+import pytest
+
+from core import providers
+from core.config import Settings
 
 # --- Mistral embedding function batching -----------------------------------
 
@@ -52,8 +53,9 @@ def test_chat_complete_mistral(monkeypatch):
     out = providers.chat_complete("match DB")
     assert out == "Deutsche Bahn"
     kwargs = mock_client.chat.complete.call_args.kwargs
-    assert kwargs["model"] == "mistral-small-latest"
+    assert kwargs["model"] == "mistral-small-2603"
     assert kwargs["temperature"] == 0
+    assert kwargs["reasoning_effort"] == "none"
     _reset_chat_cache()
 
 
@@ -68,7 +70,7 @@ def test_chat_complete_google(monkeypatch):
 
     out = providers.chat_complete("match amazn")
     assert out == "Amazon"
-    assert mock_client.models.generate_content.call_args.kwargs["model"] == "gemini-flash-latest"
+    assert mock_client.models.generate_content.call_args.kwargs["model"] == "gemini-3.5-flash-lite"
     _reset_chat_cache()
 
 
@@ -80,8 +82,11 @@ def test_embedding_signature(monkeypatch):
     sig = providers.embedding_signature()
     assert sig == {
         "embedding_provider": "mistral",
-        "embedding_model": "mistral-embed",
+        "embedding_model": "mistral-embed-2312",
         "embedding_dim": 1024,
+        "prefix_scheme": "none",
+        "distance": "cosine",
+        "index_schema": providers.INDEX_SCHEMA,
     }
 
 
@@ -169,9 +174,38 @@ def test_chat_complete_ollama(monkeypatch):
 
     assert providers.chat_complete("match DB") == "Deutsche Bahn"
     kwargs = mock_client.chat.completions.create.call_args.kwargs
-    assert kwargs["model"] == "mistral-small"
+    assert kwargs["model"] == "ministral-3:8b"
     assert kwargs["temperature"] == 0
     _reset_chat_cache()
+
+
+def _openai_chat_call(monkeypatch, model):
+    monkeypatch.setattr(providers.settings, "chat_provider", "openai")
+    monkeypatch.setattr(providers.settings, "chat_model", model)
+    _reset_chat_cache()
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = MagicMock(
+        choices=[MagicMock(message=MagicMock(content="Telekom"))]
+    )
+    providers._chat_client = mock_client
+    providers._chat_client_provider = "openai"
+    assert providers.chat_complete("match telekom") == "Telekom"
+    kwargs = mock_client.chat.completions.create.call_args.kwargs
+    _reset_chat_cache()
+    return kwargs
+
+
+def test_chat_complete_openai_default_is_gpt6_luna_without_reasoning(monkeypatch):
+    kwargs = _openai_chat_call(monkeypatch, None)
+    assert kwargs["model"] == "gpt-6-luna"
+    assert kwargs["reasoning_effort"] == "none"
+    assert "temperature" not in kwargs
+
+
+def test_chat_complete_openai_older_model_keeps_temperature(monkeypatch):
+    kwargs = _openai_chat_call(monkeypatch, "gpt-4.1-nano")
+    assert kwargs["temperature"] == 0
+    assert "reasoning_effort" not in kwargs
 
 
 def test_ollama_embedding_signature(monkeypatch):
@@ -209,7 +243,9 @@ def test_split_dispatch(monkeypatch):
 
     sig = providers.embedding_signature()
     assert sig["embedding_provider"] == "google"
-    assert sig["embedding_model"] == "models/gemini-embedding-001"
+    assert sig["embedding_model"] == "gemini-embedding-2"
+    assert sig["embedding_dim"] == 1536
+    assert sig["prefix_scheme"] == "gemma"
 
     _reset_chat_cache()
     mock_client = MagicMock()
@@ -219,5 +255,68 @@ def test_split_dispatch(monkeypatch):
     providers._chat_client = mock_client
     providers._chat_client_provider = "mistral"
     assert providers.chat_complete("q") == "ok"
-    assert mock_client.chat.complete.call_args.kwargs["model"] == "mistral-small-latest"
+    assert mock_client.chat.complete.call_args.kwargs["model"] == "mistral-small-2603"
     _reset_chat_cache()
+
+
+# --- query / document asymmetry ---------------------------------------------
+
+@pytest.mark.parametrize("model,scheme", [
+    ("qwen3-embedding:0.6b", "qwen3"),
+    ("jina-embeddings-v5-text-small-retrieval", "jina-v5"),
+    ("embeddinggemma", "gemma"),
+    ("gemini-embedding-2", "gemma"),
+    ("models/gemini-embedding-001", "gemini-task-type"),
+    ("mistral-embed-2312", "none"),
+    ("text-embedding-3-small", "none"),
+])
+def test_prefix_scheme(model, scheme):
+    assert providers.prefix_scheme(model) == scheme
+
+
+def test_qwen_query_gets_instruction_documents_do_not():
+    fn = providers.OpenAICompatibleEmbeddingFunction(api_key="x", base_url="http://x", model_name="qwen3-embedding:0.6b")
+    fn.client = MagicMock()
+    fn.client.embeddings.create.side_effect = lambda model, input: MagicMock(
+        data=[MagicMock(embedding=[0.0]) for _ in input])
+    fn.embed_query("Stromrechnung 2025")
+    sent = fn.client.embeddings.create.call_args.kwargs["input"][0]
+    assert sent.startswith("Instruct: ") and sent.endswith("\nQuery: Stromrechnung 2025")
+    fn.embed_documents(["Rechnung"])
+    assert fn.client.embeddings.create.call_args.kwargs["input"] == ["Rechnung"]
+
+
+def test_jina_prefixes_both_sides():
+    fn = providers.OpenAICompatibleEmbeddingFunction(api_key="x", base_url="http://x", model_name="jina-embeddings-v5-text-small")
+    fn.client = MagicMock()
+    fn.client.embeddings.create.side_effect = lambda model, input: MagicMock(
+        data=[MagicMock(embedding=[0.0]) for _ in input])
+    fn.embed_query("q")
+    assert fn.client.embeddings.create.call_args.kwargs["input"] == ["Query: q"]
+    fn.embed_documents(["d"])
+    assert fn.client.embeddings.create.call_args.kwargs["input"] == ["Document: d"]
+
+
+def test_gemini_embedding_2_uses_prefixes_and_dimensions():
+    fn = providers.GeminiEmbeddingFunction(api_key="x", model_name="gemini-embedding-2", dimensions=1536)
+    fn.client = MagicMock()
+    fn.client.models.embed_content.side_effect = lambda **kw: MagicMock(
+        embeddings=[MagicMock(values=[0.0]) for _ in kw["contents"]])
+    fn.embed_query("q")
+    kw = fn.client.models.embed_content.call_args.kwargs
+    assert kw["contents"] == ["task: search result | query: q"]
+    assert kw["config"] == {"output_dimensionality": 1536}  # no task_type for embedding-2
+    fn.embed_documents(["d"])
+    assert fn.client.models.embed_content.call_args.kwargs["contents"] == ["title: none | text: d"]
+
+
+def test_gemini_001_uses_task_type():
+    fn = providers.GeminiEmbeddingFunction(api_key="x", model_name="models/gemini-embedding-001")
+    fn.client = MagicMock()
+    fn.client.models.embed_content.side_effect = lambda **kw: MagicMock(
+        embeddings=[MagicMock(values=[0.0]) for _ in kw["contents"]])
+    fn.embed_query("q")
+    assert fn.client.models.embed_content.call_args.kwargs["config"]["task_type"] == "RETRIEVAL_QUERY"
+    fn.embed_documents(["d"])
+    kw = fn.client.models.embed_content.call_args.kwargs
+    assert kw["config"]["task_type"] == "RETRIEVAL_DOCUMENT" and kw["contents"] == ["d"]
