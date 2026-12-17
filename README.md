@@ -31,6 +31,7 @@ If **Paperless** freed you from the burden of physical paper, **Searchless** fre
 - **Optimized for Open WebUI**:
     - **Strict JSON Schema**: Zero `anyOf` or `null` types to ensure 100% compatibility with experimental MCP parsers.
     - **Interactive Cards**: Search results are presented as beautiful Markdown cards with clickable titles and metadata.
+- **Exact totals**: `aggregate_documents` sums, counts or averages a numeric custom field (e.g. an amount filled in by paperless-gpt) over *every* matching document, optionally grouped by month, quarter, year, correspondent, document type or tag. Arithmetic happens in code with exact decimals, currencies are kept apart, and documents without a value are listed so partial totals are visible.
 - **Read-Only**: Zero destructive actions. It uses existing OCR text and never downloads binary PDFs.
 - **Smart Sync**: Startup sync uses a watermark to fetch only new/changed documents from Paperless in seconds. Periodic background sync (default: every 15 min, configurable) keeps the index continuously up to date. Webhook support for real-time ingestion of individual documents. Manual full-sync via `POST /sync/all`.
 - **Search Resilience**: Proactive fallback strategies ensure the LLM finds documents even when initial filters are too restrictive.
@@ -66,6 +67,7 @@ cp .env.example .env
 | `PAPERLESS_URL` | Your Paperless-ngx base URL. |
 | `PAPERLESS_TOKEN` | API Token from Paperless settings. |
 | `MCP_AUTH_TOKEN` | Bearer token for all routes except `/health` (example value `changeme`). Generate one with `openssl rand -hex 32`. See [Security](#-security). |
+| `DEFAULT_CURRENCY` | (Optional) Currency for monetary custom-field values stored without a currency code, used by `aggregate_documents`. Default `EUR`. |
 | `MCP_ALLOWED_HOSTS` | (Optional) Extra host names the MCP endpoint accepts, comma separated, exactly as clients send them (with the port, if any). Needed for any name other than `mcp-server`, `localhost` or `127.0.0.1`, such as a reverse proxy or OrbStack's `*.orb.local` domains. |
 | `LLM_PROVIDER` | Umbrella provider: `mistral` (default), `google`, `openai` or `ollama`. |
 | `EMBEDDING_PROVIDER` / `CHAT_PROVIDER` | (Optional) Override either axis for best-of-breed. Each falls back to `LLM_PROVIDER`. |
@@ -288,7 +290,9 @@ removed from the vector index by the periodic sync's reconciliation, not by the 
 - *"Where are my food receipts from my last trip to Berlin?"* (Combines location context with document meaning)
 
 ### Data Extraction
-- *"How much did I spend on mobility in February 2024?"* (LLM iterates through scouter/train invoices and calculates the sum)
+- *"How much did I spend on electricity in 2025?"* (`aggregate_documents` with the electricity tag, `custom_fields='["Bezugsjahr", "exact", 2025]'` and `field="Betrag"`; the server sums every matching bill)
+- *"What did I pay Telekom per month in 2025?"* (`aggregate_documents` with `group_by="month"`)
+- *"How much did I spend on mobility in February 2024?"* (works the same way if your bills carry an amount custom field; otherwise the LLM reads the invoices one by one)
 - *"Summarize the cancellation terms for my gym contract."* (LLM uses `get_document_details` to read the full OCR text)
 
 ## 🛠️ Development & Testing
