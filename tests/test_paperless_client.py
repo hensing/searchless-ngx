@@ -1,8 +1,10 @@
+import httpx
 import pytest
 import respx
-import httpx
 from httpx import Response
+
 from api.paperless_client import PaperlessAPIClient
+
 
 @pytest.mark.asyncio
 @respx.mock

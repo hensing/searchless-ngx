@@ -1,25 +1,24 @@
-import pytest
 from unittest.mock import MagicMock
-from semantic.sync_job import SyncJob
+
+import pytest
+
 from api.paperless_client import PaperlessAPIClient
+from semantic.sync_job import SyncJob
+
 
 @pytest.fixture
 def sync_job(paperless_client: PaperlessAPIClient):
     return SyncJob(client=paperless_client)
 
 def test_sync_job_chunk_text(sync_job: SyncJob):
-    """Test character-based chunking logic."""
-    long_text = "a" * 2500
+    """Short documents stay one chunk; long ones split into overlapping chunks."""
+    assert sync_job._chunk_text("Rechnung\nBetrag 12 EUR") == ["Rechnung\nBetrag 12 EUR"]
+    long_text = "\n".join(f"Position {i}: Artikel {i} 1,00 EUR" for i in range(400))
     chunks = sync_job._chunk_text(long_text)
+    assert len(chunks) > 3
+    assert all(len(c) <= 1600 for c in chunks)
+    assert "\n" in chunks[0]  # line structure preserved
 
-    # 2500 total, chunk_size=1000, overlap=200
-    # chunk 1: 0-1000
-    # chunk 2: 800-1800
-    # chunk 3: 1600-2500
-    assert len(chunks) == 3
-    assert len(chunks[0]) == 1000
-    assert len(chunks[1]) == 1000
-    assert len(chunks[2]) == 900
 
 def test_vector_store_add_chunks(mock_vector_store):
     """Test adding chunks to ChromaDB and verify metadata gets attached properly."""
@@ -168,3 +167,17 @@ def test_signature_legacy_collection_does_not_raise():
         "embedding_model": "mistral-embed",
         "embedding_dim": 1024,
     })
+
+
+def test_signature_mismatch_on_index_schema():
+    """An index built with the old schema/distance must be rejected loudly."""
+    from semantic.vector_store import VectorStore
+    store = VectorStore()
+    store.collection = MagicMock()
+    store.collection.metadata = {"embedding_provider": "mistral", "embedding_model": "mistral-embed-2312",
+                                 "embedding_dim": 1024, "prefix_scheme": "none"}
+    with pytest.raises(RuntimeError, match="index_schema"):
+        store._verify_embedding_signature({
+            "embedding_provider": "mistral", "embedding_model": "mistral-embed-2312", "embedding_dim": 1024,
+            "prefix_scheme": "none", "distance": "cosine", "index_schema": 2,
+        })

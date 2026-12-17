@@ -1,40 +1,25 @@
-import re
+import hashlib
 from datetime import datetime
-from typing import List, Dict, Any
+from typing import Any
+
 from loguru import logger
+
 from api.paperless_client import PaperlessAPIClient
 from core.config import settings
-from semantic.vector_store import vector_store
+from semantic.chunking import build_context_header, chunk_text
 from semantic.metadata_cache import metadata_cache
+from semantic.vector_store import vector_store
+
 
 class SyncJob:
     def __init__(self, client: PaperlessAPIClient):
         self.client = client
-        self.chunk_size = 1000  # Approximating tokens via characters
-        self.chunk_overlap = 200
 
-    def _chunk_text(self, text: str) -> List[str]:
-        """Simple character-based overlap chunking."""
-        if not text:
-            return []
+    def _chunk_text(self, text: str) -> list[str]:
+        """Structure-aware chunking (see semantic/chunking.py)."""
+        return chunk_text(text)
 
-        # Clean text slightly (remove excessive whitespace)
-        text = re.sub(r'\s+', ' ', text).strip()
-
-        chunks = []
-        start = 0
-        text_length = len(text)
-
-        while start < text_length:
-            end = min(start + self.chunk_size, text_length)
-            chunks.append(text[start:end])
-            if end >= text_length:
-                break
-            start += (self.chunk_size - self.chunk_overlap)
-
-        return chunks
-
-    async def _get_document_metadata_map(self) -> Dict[int, Any]:
+    async def _get_document_metadata_map(self) -> dict[int, Any]:
         """
         Helper to fetch and map correspondents, tags, etc.
         In a production system you'd cache this to prevent repetitive API calls.
@@ -49,7 +34,7 @@ class SyncJob:
         try:
             # Paperless-ngx usually provides ISO format: 2024-02-15T12:00:00Z or 2024-02-15
             # We take only the date part for simplicity if it's long, or use fromisoformat
-            dt = datetime.fromisoformat(date_str.replace("Z", "+00:00"))
+            dt = datetime.fromisoformat(date_str)
             return int(dt.timestamp())
         except (ValueError, TypeError):
             try:
@@ -123,57 +108,59 @@ class SyncJob:
             if not content:
                 logger.warning(f"Document {document_id} has no parsed content. Skipping content chunking.")
 
-            # 2. Fetch notes
+            # 2. Fetch notes (embedded as their own chunk(s), not appended to the text)
             notes = await self.client.get_document_notes(document_id)
-            notes_content = " ".join([n.get("note", "") for n in notes if n.get("note")])
+            notes_content = "\n".join(n.get("note", "") for n in notes if n.get("note"))
 
-            # Combine content and notes
-            full_text = content
-            if notes_content:
-                full_text += f"\n\n[NOTES]\n{notes_content}"
-
-            if not full_text.strip():
+            if not (content or "").strip() and not notes_content.strip():
                 logger.warning(f"Document {document_id} is completely empty (no content, no notes).")
                 return
 
-            # 3. Chunking
-            chunks = self._chunk_text(full_text)
-            if len(chunks) > settings.max_chunks_per_doc:
-                logger.warning(
-                    f"Document {document_id} exceeds limit of {settings.max_chunks_per_doc} chunks "
-                    f"(found {len(chunks)}). Truncating."
-                )
-                chunks = chunks[:settings.max_chunks_per_doc]
-
-            # 4. Prepare Metadata (Human readable strings)
-            # Resolve tags to hierarchical paths
+            # 3. Resolve metadata (human readable strings)
             resolved_tags = [metadata_cache.get_tag_path(tid) for tid in doc.get("tags", [])]
             tags_str = ", ".join(resolved_tags)
-
-            # Resolve type and correspondent
             doc_type_id = doc.get("document_type")
             doc_type_str = metadata_cache.get_document_type_name(doc_type_id) if doc_type_id else "Unknown"
-
             corr_id = doc.get("correspondent")
             corr_str = metadata_cache.get_correspondent_name(corr_id) if corr_id else "Unknown"
-
             created = doc.get("created", "")
             added_date = doc.get("added", "")
 
-            # Resolve Custom Fields
-            custom_fields = doc.get("custom_fields", [])
             cf_metadata = {}
-            for field in custom_fields:
-                cf_id = field.get("field")
+            cf_display = {}
+            for field in doc.get("custom_fields", []):
+                cf_name, cf_type = metadata_cache.get_custom_field_info(field.get("field"))
                 cf_val = field.get("value")
-                cf_name, cf_type = metadata_cache.get_custom_field_info(cf_id)
-
                 # ChromaDB requires primitive types. Prefix with cf_ to avoid collisions
-                key = f"cf_{cf_name.replace(' ', '_').lower()}"
-                cf_metadata[key] = self._format_custom_field_value(cf_type, cf_val)
+                cf_metadata[f"cf_{cf_name.replace(' ', '_').lower()}"] = self._format_custom_field_value(cf_type, cf_val)
+                cf_display[cf_name] = cf_val
 
-            metadatas = []
-            chunk_ids = []
+            header = build_context_header(
+                title=doc.get("title", ""),
+                correspondent=corr_str,
+                document_type=doc_type_str,
+                created=created,
+                tags=resolved_tags,
+                custom_fields=cf_display,
+            )
+
+            # 4. Chunking: content chunks first, then note chunks
+            content_chunks = self._chunk_text(content or "")
+            note_chunks = self._chunk_text(notes_content) if notes_content else []
+            limit = settings.max_chunks_per_doc
+            truncated = len(content_chunks) + len(note_chunks) > limit
+            if truncated:
+                keep = max(1, limit - len(note_chunks))
+                logger.warning(
+                    f"Document {document_id} exceeds limit of {limit} chunks "
+                    f"(found {len(content_chunks) + len(note_chunks)}). Truncating content to {keep} chunks."
+                )
+                content_chunks = content_chunks[:keep]
+                note_chunks = note_chunks[: max(0, limit - keep)]
+
+            content_hash = hashlib.sha256(
+                "\x1e".join([header, *content_chunks, "\x1d", *note_chunks]).encode("utf-8")
+            ).hexdigest()
 
             base_meta = {
                 "document_id": document_id,
@@ -187,26 +174,37 @@ class SyncJob:
                 "created_str": created,
                 "added": self._date_to_timestamp(added_date),
                 "added_str": added_date,
-                "modified": modified_date
+                "modified": modified_date,
+                "content_hash": content_hash,
+                "truncated": truncated,
             }
-            # Merge custom fields into base metadata
             base_meta.update(cf_metadata)
 
-            for i, chunk in enumerate(chunks):
-                chunk_id = f"doc_{document_id}_chunk_{i}"
-                chunk_ids.append(chunk_id)
-                metadatas.append(base_meta)
+            chunks = content_chunks + note_chunks
+            kinds = ["content"] * len(content_chunks) + ["notes"] * len(note_chunks)
+            chunk_ids = [f"doc_{document_id}_chunk_{i}" for i in range(len(chunks))]
+            metadatas = [
+                {**base_meta, "kind": kind, "chunk_index": i}
+                for i, kind in enumerate(kinds)
+            ]
 
-            # 5. Update VectorStore
-            # First delete old chunks (Smart Housekeeping)
+            # 5a. Unchanged embedded text (e.g. only `modified` or non-embedded metadata
+            # changed): update metadata in place, no re-embedding.
+            if existing_meta and existing_meta.get("content_hash") == content_hash and not force:
+                existing = vector_store.get_document_chunks(document_id)
+                if sorted(existing.get("ids", [])) == sorted(chunk_ids):
+                    vector_store.update_metadatas(chunk_ids, metadatas)
+                    logger.info(f"Document {document_id}: text unchanged — metadata updated, no re-embedding.")
+                    return
+
+            # 5b. (Re-)embed: delete old chunks, upsert new ones
             vector_store.delete_document(document_id)
-
-            # Upsert new chunks
             vector_store.add_chunks(
                 document_id=document_id,
                 chunks=chunks,
                 chunk_ids=chunk_ids,
-                metadatas=metadatas
+                metadatas=metadatas,
+                embed_texts=[f"{header}\n\n{c}" if header else c for c in chunks],
             )
             logger.debug(f"Successfully synced document ID: {document_id}")
 

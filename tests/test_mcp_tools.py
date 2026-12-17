@@ -1,9 +1,12 @@
+from unittest.mock import AsyncMock, patch
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+
 from server.mcp_tools import search_paperless_metadata
 
+
 @pytest.mark.asyncio
-async def test_search_paperless_metadata_empty_query(mock_ctx):
+async def test_search_paperless_metadata_empty_query():
     # Mock dependencies
     with patch("server.mcp_tools.client") as mock_client, \
          patch("server.mcp_tools.metadata_cache") as mock_cache, \
@@ -30,7 +33,6 @@ async def test_search_paperless_metadata_empty_query(mock_ctx):
 
         # Call with empty query, providing defaults because we call directly (bypassing FastMCP injection)
         result = await search_paperless_metadata(
-            ctx=mock_ctx,
             query="",
             page_size=5,
             tags="",
@@ -41,7 +43,7 @@ async def test_search_paperless_metadata_empty_query(mock_ctx):
         )
 
         # Verify params sent to API (should not include query)
-        args, kwargs = mock_client.get_documents.call_args
+        _args, kwargs = mock_client.get_documents.call_args
         params = kwargs.get("params", {})
         assert "query" not in params
         assert params["ordering"] == "-created"
@@ -53,7 +55,7 @@ async def test_search_paperless_metadata_empty_query(mock_ctx):
         assert "http://paperless.test/documents/1/details" in result
 
 @pytest.mark.asyncio
-async def test_search_paperless_metadata_with_query(mock_ctx):
+async def test_search_paperless_metadata_with_query():
     with patch("server.mcp_tools.client") as mock_client, \
          patch("server.mcp_tools.metadata_cache") as mock_cache:
 
@@ -61,7 +63,6 @@ async def test_search_paperless_metadata_with_query(mock_ctx):
         mock_client.get_documents = AsyncMock(return_value={"results": []})
 
         await search_paperless_metadata(
-            ctx=mock_ctx,
             query="invoice",
             page_size=5,
             tags="",
@@ -71,14 +72,15 @@ async def test_search_paperless_metadata_with_query(mock_ctx):
             created_before=""
         )
 
-        args, kwargs = mock_client.get_documents.call_args
+        _args, kwargs = mock_client.get_documents.call_args
         params = kwargs.get("params", {})
-        assert params["query"] == "invoice"
+        assert params["query"] == "(invoice) OR notes.note:(invoice) OR custom_fields.value:(invoice)"
 
 from server.mcp_tools import semantic_search_with_filters
 
+
 @pytest.mark.asyncio
-async def test_semantic_search_with_filters_date_conversion(mock_ctx):
+async def test_semantic_search_with_filters_date_conversion():
     with patch("server.mcp_tools.vector_store") as mock_vs:
         mock_vs.search.return_value = {
             "documents": [["chunk1"]],
@@ -91,7 +93,6 @@ async def test_semantic_search_with_filters_date_conversion(mock_ctx):
         # However, it's safer to just check if it's an int.
 
         await semantic_search_with_filters(
-            ctx=mock_ctx,
             query="test",
             n_results=10,
             time_range="",
@@ -102,7 +103,7 @@ async def test_semantic_search_with_filters_date_conversion(mock_ctx):
             added_before=""
         )
 
-        args, kwargs = mock_vs.search.call_args
+        _args, kwargs = mock_vs.search.call_args
         where = kwargs.get("where_filter")
         assert "created" in where
         assert "$gte" in where["created"]
@@ -110,7 +111,7 @@ async def test_semantic_search_with_filters_date_conversion(mock_ctx):
         assert where["created"]["$gte"] > 0
 
 @pytest.mark.asyncio
-async def test_semantic_search_with_filters_no_results(mock_ctx):
+async def test_semantic_search_with_filters_no_results():
     with patch("server.mcp_tools.vector_store") as mock_vs:
         # Test the robust extraction fix
         mock_vs.search.return_value = {
@@ -120,7 +121,6 @@ async def test_semantic_search_with_filters_no_results(mock_ctx):
         }
 
         result = await semantic_search_with_filters(
-            ctx=mock_ctx,
             query="test",
             n_results=10,
             time_range="",
@@ -133,7 +133,7 @@ async def test_semantic_search_with_filters_no_results(mock_ctx):
         assert "No relevant documents found" in result
 
 @pytest.mark.asyncio
-async def test_semantic_search_with_filters_empty_lists(mock_ctx):
+async def test_semantic_search_with_filters_empty_lists():
     with patch("server.mcp_tools.vector_store") as mock_vs:
         # Test the robust extraction fix with empty nested lists
         mock_vs.search.return_value = {
@@ -143,7 +143,6 @@ async def test_semantic_search_with_filters_empty_lists(mock_ctx):
         }
 
         result = await semantic_search_with_filters(
-            ctx=mock_ctx,
             query="test",
             n_results=10,
             time_range="",

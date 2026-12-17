@@ -1,7 +1,10 @@
 import time
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+
 from semantic.metadata_cache import MetadataCache
+
 
 @pytest.fixture
 def cache():
