@@ -68,6 +68,7 @@ cp .env.example .env
 | `PAPERLESS_URL` | Your Paperless-ngx base URL. |
 | `PAPERLESS_TOKEN` | API Token from Paperless settings. |
 | `MCP_AUTH_TOKEN` | Bearer token for all routes except `/health` (example value `changeme`). Generate one with `openssl rand -hex 32`. See [Security](#-security). |
+| `WEBHOOK_AUTH_TOKEN` | (Optional, recommended with a [Paperless webhook](#5-paperless-webhook-optional)) Bearer token that only authorizes `POST /webhook/sync`; every other route refuses it. Must differ from `MCP_AUTH_TOKEN`, which keeps working on the webhook too. Has no effect without `MCP_AUTH_TOKEN`. |
 | `HYBRID_RRF_K` / `HYBRID_KEYWORD_WEIGHT` / `HYBRID_VECTOR_WEIGHT` / `HYBRID_RECENCY_WEIGHT` | (Optional) Tuning for `search_documents`: the RRF constant (default `60`) and the weights of the keyword, vector and recency rankings (defaults `1.0`, `1.0`, `0.5`; `HYBRID_RECENCY_WEIGHT=0` turns the recency boost off). |
 | `RERANK_PROVIDER` | (Optional) Reranks the top hybrid results: `off` (default) or `mistral` (an LLM reranker on `MISTRAL_API_KEY`, about 1 s per search). It reads text, not vectors, so it works with any embedding model and can be switched without a rebuild. `RERANK_MODEL` (default `mistral-small-2603`), `RERANK_TOP_N` (default `20`) and `RERANK_TIMEOUT_SECONDS` (default `10`; on timeout the fused order is used). |
 | `DEFAULT_CURRENCY` | (Optional) Currency for monetary custom-field values stored without a currency code, used by `aggregate_documents`. Default `EUR`. |
@@ -237,6 +238,41 @@ For detailed Open WebUI instructions, see [WEBUI_SETUP.md](WEBUI_SETUP.md).
 **Responses** (Admin Panel → Settings → Connections). Otherwise Open WebUI shows raw
 `[{'type': 'thinking', ...}]` text and cuts the answer off. Details in [WEBUI_SETUP.md](WEBUI_SETUP.md).
 
+### 5. Paperless webhook (optional)
+Without a webhook, the periodic sync picks up new and changed documents every
+`SYNC_INTERVAL_MINUTES`. With one, they're searchable within seconds. Paperless must be able to
+reach this server.
+
+1. Set `WEBHOOK_AUTH_TOKEN` in `.env` (`openssl rand -hex 32`) and restart the server. The
+   startup log then says *"Webhook token set: it only authorizes POST /webhook/sync."*
+2. In Paperless, go to **Workflows** and add a workflow:
+   - **Triggers:** **Document Added** and **Document Updated**, no filters. Paperless has no
+     "deleted" trigger; the periodic sync removes deleted documents from the index.
+   - **Action:** type **Webhook**:
+
+| Field | Value |
+| :--- | :--- |
+| Webhook url | `https://searchless.example.com/webhook/sync` (your server's address) |
+| Use parameters for webhook body | on |
+| Send webhook payload as JSON | on |
+| Webhook params | key `document_id`, value `{{ doc_id }}` |
+| Webhook headers | key `Authorization`, value `Bearer <WEBHOOK_AUTH_TOKEN>` |
+| Include document | off |
+
+This sends `{"document_id": "123"}`. The server reads only that field, fetches the document
+from Paperless itself and re-embeds it if it changed.
+- `{{ doc_id }}` is the Jinja placeholder syntax of Paperless-ngx 3.x.
+- Don't add titles or other fields. The server ignores them, and they would only end up in its
+  DEBUG log.
+- Don't use the free-text **Webhook body** with JSON on. Paperless then sends the body as a
+  single JSON string instead of an object, and the server ignores it.
+- `MCP_ALLOWED_HOSTS` is not needed for the webhook: the host-name check only applies to `/mcp`.
+- If Paperless has `PAPERLESS_WEBHOOKS_ALLOW_INTERNAL_REQUESTS=false`, it refuses private
+  addresses such as a LAN or VPN IP.
+
+**Check:** save any document in Paperless. Within seconds the server log shows
+`Webhook: document <id> queued (sync)`. A 401 in Paperless's log means the token is wrong.
+
 ## 🔒 Security
 
 **Authentication.** Set `MCP_AUTH_TOKEN` in `.env`. Every route except `/health` (`/mcp`,
@@ -248,7 +284,8 @@ For detailed Open WebUI instructions, see [WEBUI_SETUP.md](WEBUI_SETUP.md).
 
 **Only if you use a Paperless webhook**, give it its own token: set `WEBHOOK_AUTH_TOKEN` in
 `.env` (`openssl rand -hex 32`, different from `MCP_AUTH_TOKEN`) and send it in Paperless →
-Workflow → **Webhook** action → header `Authorization: Bearer <webhook token>`. That token only
+Workflow → **Webhook** action → header `Authorization: Bearer <webhook token>` (full setup in
+[step 5](#5-paperless-webhook-optional)). That token only
 authorizes `POST /webhook/sync`; every other route refuses it, so whoever can read the workflow
 configuration can't read the archive. `MCP_AUTH_TOKEN` keeps working on the webhook too, for
 setups without a separate token. The webhook is optional. Without it, the
