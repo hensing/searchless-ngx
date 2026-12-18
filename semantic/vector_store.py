@@ -229,7 +229,8 @@ class VectorStore:
             )
             return results
         except Exception as e:
-            logger.error(f"Semantic search failed for query '{query}': {e}")
+            logger.error(f"Semantic search failed: {e}")
+            logger.debug(f"Failed semantic search query: {query!r}")
             if raise_errors:
                 raise
             return {"documents": [], "metadatas": [], "distances": []}

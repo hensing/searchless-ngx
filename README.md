@@ -246,8 +246,12 @@ For detailed Open WebUI instructions, see [WEBUI_SETUP.md](WEBUI_SETUP.md).
 1. `.env` → `MCP_AUTH_TOKEN`
 2. Open WebUI → MCP connection → Auth **Bearer**, key = the token
 
-**Only if you use a Paperless webhook**, add it there too: Paperless → Workflow → **Webhook**
-action → header `Authorization: Bearer <token>`. The webhook is optional. Without it, the
+**Only if you use a Paperless webhook**, give it its own token: set `WEBHOOK_AUTH_TOKEN` in
+`.env` (`openssl rand -hex 32`, different from `MCP_AUTH_TOKEN`) and send it in Paperless →
+Workflow → **Webhook** action → header `Authorization: Bearer <webhook token>`. That token only
+authorizes `POST /webhook/sync`; every other route refuses it, so whoever can read the workflow
+configuration can't read the archive. `MCP_AUTH_TOKEN` keeps working on the webhook too, for
+setups without a separate token. The webhook is optional. Without it, the
 periodic sync (`SYNC_INTERVAL_MINUTES`, default 15) picks up new and changed documents; the
 webhook only makes them searchable within seconds. It also needs the Paperless server to be able
 to reach this server, which isn't the case when Paperless runs elsewhere and this server runs

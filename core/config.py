@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # (a warning is logged). Must match the Open WebUI connection and the
     # Paperless webhook header. Generate one with: openssl rand -hex 32
     mcp_auth_token: str | None = None
+    # Optional second token for the Paperless webhook. It authorizes only
+    # POST /webhook/sync, so the value stored in the Paperless workflow cannot
+    # read the archive. MCP_AUTH_TOKEN stays valid on the webhook as well.
+    webhook_auth_token: str | None = None
     # Extra Host header values accepted by the MCP transport (comma separated,
     # include the port, e.g. "searchless.example.com,10.0.0.5:8001").
     mcp_allowed_hosts: str = ""
