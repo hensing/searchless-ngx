@@ -1,3 +1,20 @@
+# Release Notes - v0.8.0 🔀
+
+One search tool to start with: hybrid keyword + semantic search.
+
+## What's new
+- **`search_documents` tool.** Runs the Paperless keyword search (Tantivy, including notes and custom-field values) and the vector search in parallel and fuses both rankings with Reciprocal Rank Fusion (k=60). It returns one card per document with the reason it matched (`keyword`, `semantic` or `keyword + semantic`) and the semantic relevance.
+  - Takes the same filters as `search_paperless_metadata` (tags, correspondent, document type, dates and time ranges, `custom_fields`) and applies them to both sides.
+  - Natural-language queries work on the keyword side too: bare words are OR-combined and ranked by relevance; quotes, `AND` and field syntax pass through unchanged.
+  - **Newer documents get a small boost** (a third, lower-weighted ranking by created date). Two equally good hits, say two letters with your tax number, come out newest first, but a much better old match still wins. The agent is told to answer changing facts (tax number, address, IBAN, tariff) from the newest document.
+  - If one side fails or the vector index is empty, the other side still answers, and the result says so.
+  - New optional settings: `HYBRID_RRF_K`, `HYBRID_KEYWORD_WEIGHT`, `HYBRID_VECTOR_WEIGHT`, `HYBRID_RECENCY_WEIGHT` (`0` turns the recency boost off).
+- The server instructions now steer the agent to `search_documents` first. `search_paperless_metadata` (listings, exact filters) and `semantic_search_with_filters` (within one document, added dates) stay for special cases.
+- **Update your Open WebUI system prompt** from `WEBUI_SETUP.md` (tool list, search tip, rule 2). No index rebuild is needed.
+- The retrieval regression eval now also measures the hybrid ranking (synthetic corpus: MRR 0.96 vector-only → 1.00 hybrid).
+
+---
+
 # Release Notes - v0.7.0 🧮
 
 Exact totals for "how much did I spend…" questions.
