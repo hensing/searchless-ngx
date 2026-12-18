@@ -62,7 +62,7 @@ async def lifespan(app: FastAPI):
         logger.info("  Agentic RAG + MCP server for Paperless-ngx")
         logger.info("  github.com/hensing/paperless-mcp-agent")
         logger.info("━" * 60)
-        log_auth_status(settings.mcp_auth_token)
+        log_auth_status(settings.mcp_auth_token, settings.webhook_auth_token)
         log_allowed_hosts(settings.allowed_hosts)
         asyncio.create_task(bulk_sync_documents(force=False))
         logger.info("Startup sync scheduled — watching for new and changed documents.")
@@ -85,7 +85,11 @@ api_app = FastAPI(
 
 # Background processing logic
 async def process_sync(payload: dict):
-    logger.info(f"Processing webhook payload: {payload}")
+    # The payload can carry titles and other document content: only at DEBUG.
+    logger.debug(f"Webhook payload: {payload}")
+    if not isinstance(payload, dict):
+        logger.warning("Webhook payload is not a JSON object; ignored.")
+        return
 
     # Paperless Webhook structure typically contains a document ID
     # and possibly the event type.
@@ -93,8 +97,20 @@ async def process_sync(payload: dict):
     event_type = payload.get("event", "updated")  # assumed structure, needs tuning based on exact paperless version
 
     if not document_id:
-        logger.warning("No document_id found in webhook payload.")
+        logger.warning(
+            f"No document_id found in webhook payload (keys: {sorted(str(k) for k in payload)})."
+        )
         return
+
+    try:
+        document_id = int(document_id)
+    except (TypeError, ValueError):
+        logger.warning("Webhook payload has a non-numeric document_id; ignored.")
+        return
+
+    # Only fixed words at INFO: the event value comes from the payload.
+    action = "delete" if event_type == "deleted" else "sync"
+    logger.info(f"Webhook: document {document_id} queued ({action}).")
 
     # In a real background task, you want a fresh client context or a global one
     client = PaperlessAPIClient()
@@ -212,4 +228,6 @@ api_app.mount("/", mcp_asgi_app)
 
 # Bearer auth wraps everything — FastAPI routes and the mounted MCP app.
 # This is the ASGI entry point (uvicorn server.app:app).
-app = HostHintMiddleware(BearerAuthMiddleware(api_app, settings.mcp_auth_token))
+app = HostHintMiddleware(
+    BearerAuthMiddleware(api_app, settings.mcp_auth_token, settings.webhook_auth_token)
+)

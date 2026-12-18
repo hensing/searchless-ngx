@@ -92,16 +92,16 @@ class SyncJob:
                     logger.debug(f"Document {document_id} is unmodified. Skipping sync.")
                     return
 
-            # Log the reason for syncing
-            title = doc.get("title", "")
+            # Log the reason for syncing. Titles are document content: DEBUG only.
+            logger.debug(f"Document {document_id} title: {doc.get('title', '')!r}")
             if force:
-                logger.info(f"Document {document_id} '{title}' — force re-sync.")
+                logger.info(f"Document {document_id} — force re-sync.")
             elif not existing_meta:
-                logger.info(f"Document {document_id} '{title}' is NEW — adding to vector store.")
+                logger.info(f"Document {document_id} is NEW — adding to vector store.")
             else:
                 old_modified = existing_meta.get("modified", "?")
                 logger.info(
-                    f"Document {document_id} '{title}' was modified "
+                    f"Document {document_id} was modified "
                     f"({old_modified} → {modified_date}) — updating vector store."
                 )
 

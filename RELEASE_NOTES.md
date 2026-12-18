@@ -1,3 +1,20 @@
+# Release Notes - v0.9.1 🔑
+
+A webhook-only token and quieter logs.
+
+## What's new
+- **`WEBHOOK_AUTH_TOKEN`** (optional): a second bearer token that only authorizes `POST /webhook/sync`. Every other route answers 401 to it. The Paperless workflow then no longer stores a token that can read the whole archive. `MCP_AUTH_TOKEN` still works on the webhook, so existing setups keep running. The startup log says whether a webhook token is set, and warns when it equals `MCP_AUTH_TOKEN` or is set without it.
+- **No document content in INFO logs.** The webhook no longer logs its payload at INFO, and the sync no longer logs document titles: INFO lines carry only the document ID and what happens to it (queued, new, modified, force re-sync). Payload and titles moved to DEBUG. A failed semantic search logs the error, not the query (the query is at DEBUG).
+- A webhook payload that isn't a JSON object or has a non-numeric `document_id` is ignored with a warning instead of raising.
+
+## Upgrade steps (optional)
+1. Generate a token (`openssl rand -hex 32`) and set it as `WEBHOOK_AUTH_TOKEN` in `.env`.
+2. In Paperless → Workflow → Webhook action, change the header to `Authorization: Bearer <webhook token>`.
+
+No index rebuild is needed.
+
+---
+
 # Release Notes - v0.9.0 🎯
 
 Optional reranking for `search_documents`.

@@ -9,23 +9,43 @@ import hmac
 from loguru import logger
 
 OPEN_PATHS = frozenset({"/health"})
+WEBHOOK_PATH = "/webhook/sync"
 EXAMPLE_TOKEN = "changeme"
 
 
+def _bearer(scope) -> bytes | None:
+    """The credentials of the first Authorization header, if it is a Bearer one."""
+    for name, value in scope.get("headers", []):
+        if name == b"authorization":
+            scheme, _, credentials = value.partition(b" ")
+            if scheme.lower() != b"bearer":
+                return None
+            return credentials.strip()
+    return None
+
+
 class BearerAuthMiddleware:
-    def __init__(self, app, token: str | None):
+    """Main token on every route; the optional webhook token only on POST /webhook/sync."""
+
+    def __init__(self, app, token: str | None, webhook_token: str | None = None):
         self.app = app
         self.token = token or None
         self._token_bytes = self.token.encode() if self.token else b""
+        self._webhook_bytes = webhook_token.encode() if webhook_token else b""
 
     def _authorized(self, scope) -> bool:
-        for name, value in scope.get("headers", []):
-            if name == b"authorization":
-                scheme, _, credentials = value.partition(b" ")
-                if scheme.lower() != b"bearer":
-                    return False
-                return hmac.compare_digest(credentials.strip(), self._token_bytes)
-        return False
+        credentials = _bearer(scope)
+        if credentials is None:
+            return False
+        if hmac.compare_digest(credentials, self._token_bytes):
+            return True
+        return bool(
+            self._webhook_bytes
+            and scope["type"] == "http"
+            and scope.get("method") == "POST"
+            and scope.get("path", "") == WEBHOOK_PATH
+            and hmac.compare_digest(credentials, self._webhook_bytes)
+        )
 
     async def __call__(self, scope, receive, send):
         if (
@@ -95,13 +115,18 @@ def log_allowed_hosts(allowed_hosts: list[str]) -> None:
     )
 
 
-def log_auth_status(token: str | None) -> None:
+def log_auth_status(token: str | None, webhook_token: str | None = None) -> None:
     if not token:
         logger.warning(
             "MCP_AUTH_TOKEN is not set — authentication is DISABLED. Anyone who can "
             "reach this server can read the whole archive. Set MCP_AUTH_TOKEN in .env."
         )
-    elif token == EXAMPLE_TOKEN:
+        if webhook_token:
+            logger.warning(
+                "WEBHOOK_AUTH_TOKEN is set but has no effect without MCP_AUTH_TOKEN."
+            )
+        return
+    if token == EXAMPLE_TOKEN:
         logger.warning("!" * 60)
         logger.warning(
             "MCP_AUTH_TOKEN is still the example value 'changeme'. It works, but is "
@@ -111,3 +136,11 @@ def log_auth_status(token: str | None) -> None:
         logger.warning("!" * 60)
     else:
         logger.info("Bearer authentication enabled for all routes except /health.")
+    if webhook_token:
+        if webhook_token == token:
+            logger.warning(
+                "WEBHOOK_AUTH_TOKEN equals MCP_AUTH_TOKEN, so the Paperless webhook "
+                "header still grants full access. Generate a separate one."
+            )
+        else:
+            logger.info(f"Webhook token set: it only authorizes POST {WEBHOOK_PATH}.")
