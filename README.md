@@ -69,6 +69,7 @@ cp .env.example .env
 | `PAPERLESS_TOKEN` | API Token from Paperless settings. |
 | `MCP_AUTH_TOKEN` | Bearer token for all routes except `/health` (example value `changeme`). Generate one with `openssl rand -hex 32`. See [Security](#-security). |
 | `HYBRID_RRF_K` / `HYBRID_KEYWORD_WEIGHT` / `HYBRID_VECTOR_WEIGHT` / `HYBRID_RECENCY_WEIGHT` | (Optional) Tuning for `search_documents`: the RRF constant (default `60`) and the weights of the keyword, vector and recency rankings (defaults `1.0`, `1.0`, `0.5`; `HYBRID_RECENCY_WEIGHT=0` turns the recency boost off). |
+| `RERANK_PROVIDER` | (Optional) Reranks the top hybrid results: `off` (default) or `mistral` (an LLM reranker on `MISTRAL_API_KEY`, about 1 s per search). It reads text, not vectors, so it works with any embedding model and can be switched without a rebuild. `RERANK_MODEL` (default `mistral-small-2603`), `RERANK_TOP_N` (default `20`) and `RERANK_TIMEOUT_SECONDS` (default `10`; on timeout the fused order is used). |
 | `DEFAULT_CURRENCY` | (Optional) Currency for monetary custom-field values stored without a currency code, used by `aggregate_documents`. Default `EUR`. |
 | `MCP_ALLOWED_HOSTS` | (Optional) Extra host names the MCP endpoint accepts, comma separated, exactly as clients send them (with the port, if any). Needed for any name other than `mcp-server`, `localhost` or `127.0.0.1`, such as a reverse proxy or OrbStack's `*.orb.local` domains. |
 | `LLM_PROVIDER` | Umbrella provider: `mistral` (default), `google`, `openai` or `ollama`. |

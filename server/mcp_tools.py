@@ -12,7 +12,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from api.paperless_client import PaperlessAPIClient
-from core import providers
+from core import providers, rerank
 from core.config import settings
 from core.tool_log import logged_tool
 from semantic.metadata_cache import metadata_cache
@@ -940,7 +940,28 @@ async def _hybrid_vector_side(f: _DocumentFilters) -> tuple[list[tuple[str, dict
     return list(zip(docs, metas, dists)), ""
 
 
-def _hybrid_card(hit, kw_doc: dict | None, vec: tuple | None, base_url: str, concise: bool) -> list[str]:
+async def _rerank_hits(query, hits, kw_docs, vec_hits) -> tuple[dict[int, float], str]:
+    """Reranker scores for the top fused hits, or ({}, note) when off or failing."""
+    if not rerank.enabled() or len(hits) < 2:
+        return {}, ""
+    candidates = []
+    for h in hits[: settings.rerank_top_n]:
+        kw_doc = kw_docs.get(h.doc_id) or {}
+        chunk, meta, _ = vec_hits.get(h.doc_id, ("", {}, None))
+        title = kw_doc.get("title") or meta.get("title") or ""
+        candidates.append((h.doc_id, f"{title}: {chunk or kw_doc.get('content', '')}"))
+    try:
+        return await rerank.rerank(query, candidates), ""
+    except Exception as e:
+        reason = "timeout" if isinstance(e, TimeoutError) else str(e) or type(e).__name__
+        logger.warning(f"search_documents: reranker failed, using fused order: {reason}")
+        return {}, f"reranker unavailable ({reason}); results in fused order"
+
+
+def _hybrid_card(
+    hit, kw_doc: dict | None, vec: tuple | None, base_url: str, concise: bool,
+    rerank_score: float | None = None,
+) -> list[str]:
     chunk, meta, dist = vec if vec else ("", {}, None)
     doc_id = hit.doc_id
     if kw_doc:
@@ -976,6 +997,8 @@ def _hybrid_card(hit, kw_doc: dict | None, vec: tuple | None, base_url: str, con
     matched = f"**Matched:** {hit.reason}"
     if dist is not None:
         matched += f" (semantic relevance {max(0.0, min(1.0, 1 - dist)):.0%})"
+    if rerank_score is not None:
+        matched += f" | **Rerank:** {rerank_score:g}/10"
     flags = []
     if meta.get("kind") == "notes":
         flags.append("semantic match in the user's notes")
@@ -1080,16 +1103,25 @@ async def search_documents(
         w_vector=settings.hybrid_vector_weight,
         recency_ids=newest_first(created),
         w_recency=settings.hybrid_recency_weight,
-    )[:limit]
+    )
+    rerank_scores, rerank_note = await _rerank_hits(f.query, hits, kw_docs, vec_hits)
+    if rerank_scores:
+        by_id = {h.doc_id: h for h in hits}
+        order = rerank.reorder([h.doc_id for h in hits], rerank_scores, settings.rerank_top_n)
+        hits = [by_id[d] for d in order]
+    hits = hits[:limit]
 
     header = [
         "> **Search method:** hybrid (keyword + semantic, RRF"
         + (", newer documents favoured" if settings.hybrid_recency_weight else "")
+        + (f", reranked by {rerank.model_name()}" if rerank_scores else "")
         + f") — {f.method_label()}",
         (f"> **Today:** {_get_today_str()} | **Results:** {len(hits)} "
         f"(keyword {len(kw_docs)}, semantic {len(vec_hits)} candidates)"),
         f"> **Date range:** {_date_label(f.created_after, f.created_before)}",
     ]
+    if rerank_note:
+        warnings.append(rerank_note)
     header += [f"> ⚠️ {clean_inline(w)}" for w in warnings]
     if not vec_failed and not vec_note and not vec_hits and kw_docs:
         header.append("> ⚠️ semantic side returned nothing (index empty or not synced yet?)")
@@ -1105,7 +1137,10 @@ async def search_documents(
     concise = _concise(response_format)
     output = list(header)
     for hit in hits:
-        output += _hybrid_card(hit, kw_docs.get(hit.doc_id), vec_hits.get(hit.doc_id), base_url, concise)
+        output += _hybrid_card(
+            hit, kw_docs.get(hit.doc_id), vec_hits.get(hit.doc_id), base_url, concise,
+            rerank_scores.get(hit.doc_id),
+        )
     return "\n".join(output)
 
 

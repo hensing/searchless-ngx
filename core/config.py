@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     hybrid_keyword_weight: float = 1.0
     hybrid_vector_weight: float = 1.0
     hybrid_recency_weight: float = 0.5
+    # Optional reranker over the top fused candidates of search_documents.
+    # "off" (default) or "mistral" (LLM reranker, uses MISTRAL_API_KEY). The
+    # reranker reads text, not vectors: it is independent of the embedding model.
+    rerank_provider: str = "off"
+    rerank_model: str | None = None
+    rerank_top_n: int = 20
+    rerank_timeout_seconds: float = 10.0
 
     @property
     def allowed_hosts(self) -> list[str]:
