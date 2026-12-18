@@ -846,20 +846,33 @@ async def semantic_search_with_filters(
 
 HYBRID_CANDIDATES = 30
 _WORD = re.compile(r"[\w\-./]+", re.UNICODE)
+# Function words dropped from OR-combined keyword queries (they match everything).
+_STOPWORD_TEXT = """
+der die das den dem des ein eine einer eines einem einen und oder aber zu zum zur im in
+ins am an auf aus bei mit nach von vom vor für über unter um bis durch ohne gegen ist sind
+war wird werden hat habe haben mein meine meinem meinen meiner meines dein deine sein seine
+ihr ihre unser unsere ich du er sie es wir mich mir uns was wer wie wo wann welche welcher
+welches alle allen alles mehr nicht kein keine noch nur auch schon sehr dass ob wenn
+the a an and or of to in on at for from with by about is are was be my our your their
+what which who how when where all any this that these those me i we you
+"""
+_STOPWORDS = frozenset(_STOPWORD_TEXT.split())
 
 
 def _keyword_side_query(query: str) -> str:
     """Tantivy query for the keyword side of hybrid search.
 
-    Bare words are OR-combined so a natural-language question still produces a
-    BM25 ranking (documents matching more words rank higher). Queries that already
+    Bare words (minus function words) are OR-combined so a natural-language
+    question still produces a BM25 ranking (documents matching more words rank higher). Queries that already
     use search syntax pass through unchanged. Notes and custom-field values are
     included either way (see _expand_keyword_query).
     """
     q = query.strip()
     if not q or _QUERY_SYNTAX.search(q):
         return _expand_keyword_query(q)
-    words = [w for w in _WORD.findall(q) if len(w) >= 2]
+    words = [w for w in _WORD.findall(q) if len(w) >= 2 and w.lower() not in _STOPWORDS]
+    if not words:
+        return _expand_keyword_query(q)
     if len(words) > 1:
         q = " OR ".join(words)
     return f"({q}) OR notes.note:({q}) OR custom_fields.value:({q})"
@@ -1044,7 +1057,7 @@ async def search_documents(
     if isinstance(vec_result, BaseException):
         logger.warning(f"search_documents: semantic side failed: {vec_result}")
         warnings.append(f"semantic side unavailable: {vec_result}")
-        vec_result = ([], "")
+        vec_result = []
         vec_failed = True
     else:
         vec_failed = False

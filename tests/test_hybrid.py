@@ -164,7 +164,17 @@ async def test_natural_language_words_are_or_combined():
         env.client.get_documents = AsyncMock(return_value={"results": []})
         await search_documents(**{**DEFAULTS, "query": "Unterlagen zu meinem Auto"})
     q = env.client.get_documents.call_args.kwargs["params"]["query"]
-    assert q.startswith("(Unterlagen OR zu OR meinem OR Auto) OR notes.note:")
+    assert q.startswith("(Unterlagen OR Auto) OR notes.note:")
+
+
+@pytest.mark.asyncio
+async def test_only_stopwords_keeps_the_query():
+    from server.mcp_tools import search_documents
+
+    with _Env() as env:
+        env.client.get_documents = AsyncMock(return_value={"results": []})
+        await search_documents(**{**DEFAULTS, "query": "was ist das"})
+    assert env.client.get_documents.call_args.kwargs["params"]["query"].startswith("(was ist das) OR")
 
 
 @pytest.mark.asyncio
@@ -187,6 +197,19 @@ async def test_keyword_side_failure_still_returns_vector_results():
         out = await search_documents(**DEFAULTS)
     assert "⚠️ keyword side unavailable: paperless down" in out
     assert "/documents/3/details" in out
+
+
+@pytest.mark.asyncio
+async def test_vector_side_failure_still_returns_keyword_results():
+    from server.mcp_tools import search_documents
+
+    with _Env() as env:
+        env.client.get_documents = AsyncMock(return_value={"results": [_kw_doc(1)]})
+        env.store.search.side_effect = RuntimeError("Connection error.")
+        out = await search_documents(**DEFAULTS)
+    assert "⚠️ semantic side unavailable: Connection error." in out
+    assert "/documents/1/details" in out
+    assert "**Matched:** keyword" in out
 
 
 @pytest.mark.asyncio
