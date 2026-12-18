@@ -42,12 +42,12 @@ If **Paperless** freed you from the burden of physical paper, **Searchless** fre
 ```mermaid
 graph TD
     User([User]) -->|Chat| OWUI(Open WebUI)
-    OWUI -->|"MCP Streamable HTTP (Bearer token)"| MCP(FastAPI MCP Server)
+    OWUI -->|"MCP Streamable HTTP (Bearer MCP_AUTH_TOKEN)"| MCP(FastAPI MCP Server)
     MCP -->|Embeddings: Mistral / Gemini / OpenAI-compatible / Ollama| Chroma[(Embedded ChromaDB\ncosine, /data)]
     MCP -->|"Read-Only API (metadata, content, sync)"| Paperless(Paperless-ngx)
     MCP -->|Paginated Cache| Cache[(In-Memory Metadata)]
 
-    External([Paperless Workflow / External]) -->|POST /webhook/sync| MCP
+    External([Paperless Workflow / External]) -->|"POST /webhook/sync (Bearer WEBHOOK_AUTH_TOKEN)"| MCP
     Timer([Periodic Sync\nevery 15 min]) -->|bulk_sync_documents| MCP
 ```
 
