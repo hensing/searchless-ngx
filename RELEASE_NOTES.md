@@ -1,3 +1,17 @@
+# Release Notes - v0.9.0 🎯
+
+Optional reranking for `search_documents`.
+
+## What's new
+- **`RERANK_PROVIDER=mistral`** reranks the top 20 fused results of `search_documents` with one Mistral Small call (JSON mode, reasoning off). The model reads the query with each candidate's best passage and scores 0–10, so documents that only share a generic word ("Unterlagen", "Rechnung") drop out. Cards show the score (`Rerank: 9/10`), the header names the reranker.
+  - Off by default. Mistral has no dedicated rerank endpoint, so this is an LLM reranker; it adds about 1 s per search and sends up to 700 characters of each candidate's text to Mistral.
+  - The reranker reads text, not vectors: it works with any embedding model, and switching it needs no rebuild.
+  - On an error or after `RERANK_TIMEOUT_SECONDS` (default 10) the fused order is used, and the result says so.
+  - Passages are marked as untrusted in the prompt; a manipulated document can at worst change its own rank.
+- New settings: `RERANK_PROVIDER`, `RERANK_MODEL`, `RERANK_TOP_N`, `RERANK_TIMEOUT_SECONDS`. The interface is kept small so a local cross-encoder (`/v1/rerank`) or Jina can follow as further providers.
+
+---
+
 # Release Notes - v0.8.0 🔀
 
 One search tool to start with: hybrid keyword + semantic search.
