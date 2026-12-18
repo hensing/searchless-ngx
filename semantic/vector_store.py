@@ -211,10 +211,12 @@ class VectorStore:
         self,
         query: str,
         n_results: int = 5,
-        where_filter: dict[str, Any] | None = None
+        where_filter: dict[str, Any] | None = None,
+        raise_errors: bool = False,
     ) -> dict[str, Any]:
         """
         Perform a semantic search, optionally using metadata filters.
+        With raise_errors=False a failure is logged and an empty result returned.
         """
         self._ensure_initialized()
         try:
@@ -228,6 +230,8 @@ class VectorStore:
             return results
         except Exception as e:
             logger.error(f"Semantic search failed for query '{query}': {e}")
+            if raise_errors:
+                raise
             return {"documents": [], "metadatas": [], "distances": []}
 
 vector_store = VectorStore()

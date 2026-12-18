@@ -60,6 +60,14 @@ class Settings(BaseSettings):
     # Currency for monetary custom-field values stored without a code (e.g. "12.50"),
     # as Paperless shows them in its default currency. Used by aggregate_documents.
     default_currency: str = "EUR"
+    # Hybrid search (search_documents): Reciprocal Rank Fusion constant and the
+    # weights of the keyword (Paperless/Tantivy) and vector rankings. The recency
+    # weight favours newer documents among the hits (facts like tax numbers,
+    # addresses or tariffs change over time); 0 turns it off.
+    hybrid_rrf_k: int = 60
+    hybrid_keyword_weight: float = 1.0
+    hybrid_vector_weight: float = 1.0
+    hybrid_recency_weight: float = 0.5
 
     @property
     def allowed_hosts(self) -> list[str]:

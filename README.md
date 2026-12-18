@@ -26,6 +26,7 @@ If **Paperless** freed you from the burden of physical paper, **Searchless** fre
 
 - **Agentic RAG**: Equips your LLM with tools to query, filter, and summarize your personal documents.
 - **Hybrid Search Strategy**:
+    - **One search tool first**: `search_documents` runs the Paperless keyword search (Tantivy) and the vector search in parallel, fuses both rankings with Reciprocal Rank Fusion and returns one card per document, with the reason it matched (keyword, semantic or both). Newer documents get a small boost, so facts that change (tax number, address, tariff) come from the latest letter. If one side fails, the other still answers.
     - **Exact Metadata API**: Leverage Paperless-ngx's powerful filtering (tags, correspondents, dates) for precise retrieval.
     - **Semantic Vector Search**: Use ChromaDB and Mistral embeddings (Google Gemini optional) to find documents based on *meaning* and *context* (e.g., "software subscriptions", "food receipts").
 - **Optimized for Open WebUI**:
@@ -67,6 +68,7 @@ cp .env.example .env
 | `PAPERLESS_URL` | Your Paperless-ngx base URL. |
 | `PAPERLESS_TOKEN` | API Token from Paperless settings. |
 | `MCP_AUTH_TOKEN` | Bearer token for all routes except `/health` (example value `changeme`). Generate one with `openssl rand -hex 32`. See [Security](#-security). |
+| `HYBRID_RRF_K` / `HYBRID_KEYWORD_WEIGHT` / `HYBRID_VECTOR_WEIGHT` / `HYBRID_RECENCY_WEIGHT` | (Optional) Tuning for `search_documents`: the RRF constant (default `60`) and the weights of the keyword, vector and recency rankings (defaults `1.0`, `1.0`, `0.5`; `HYBRID_RECENCY_WEIGHT=0` turns the recency boost off). |
 | `DEFAULT_CURRENCY` | (Optional) Currency for monetary custom-field values stored without a currency code, used by `aggregate_documents`. Default `EUR`. |
 | `MCP_ALLOWED_HOSTS` | (Optional) Extra host names the MCP endpoint accepts, comma separated, exactly as clients send them (with the port, if any). Needed for any name other than `mcp-server`, `localhost` or `127.0.0.1`, such as a reverse proxy or OrbStack's `*.orb.local` domains. |
 | `LLM_PROVIDER` | Umbrella provider: `mistral` (default), `google`, `openai` or `ollama`. |
@@ -284,6 +286,10 @@ removed from the vector index by the periodic sync's reconciliation, not by the 
 ### Listing Documents
 - *"List the last 5 documents from Amazon."* (Uses exact metadata search)
 - *"Show me my most recent invoices."* (Uses empty query to fetch by date)
+
+### Hybrid Search (default)
+- *"What is my tax number?"* (`search_documents(query="Steuernummer")`: keyword hits and semantic hits are fused, the newest letter ranks first)
+- *"Find the documents about my car."* (natural-language queries work too; the keyword side OR-combines the words, the semantic side matches meaning)
 
 ### Conceptual Search (Semantic)
 - *"Find all software subscriptions I have."* (Finds "Netflix", "Adobe", "Microsoft" even if "subscription" isn't in the title)
