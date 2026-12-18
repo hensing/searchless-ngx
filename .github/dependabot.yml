@@ -10,6 +10,11 @@ updates:
     groups:
       python-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # google-genai (latest 3.11.1) pins tenacity<9.2; a bump downgrades
+      # google-genai to 1.x. Drop this once google-genai allows tenacity 9.2.
+      - dependency-name: "tenacity"
+        versions: [">=9.2"]
 
   # Base image in docker/Dockerfile
   - package-ecosystem: "docker"
@@ -24,7 +29,7 @@ updates:
       - dependency-name: "python"
         versions: [">=3.15"]
 
-  # Images in docker-compose.yml (chromadb, open-webui)
+  # Images in docker-compose.yml (open-webui)
   - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
